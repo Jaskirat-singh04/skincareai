@@ -2,10 +2,11 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { db } from "../db.js";
 import { analyzeFace } from "../analyze.js";
+import { requireAuth } from "../auth.js";
 
 export const scansRouter = Router();
 
-scansRouter.post("/analyze", async (req, res) => {
+scansRouter.post("/analyze", requireAuth, async (req, res) => {
   const { imageDataUrl } = req.body ?? {};
   if (!imageDataUrl) return res.status(400).json({ error: "imageDataUrl is required" });
 
@@ -15,10 +16,11 @@ scansRouter.post("/analyze", async (req, res) => {
     const createdAt = new Date().toISOString();
 
     db.prepare(
-      `INSERT INTO scans (id, patient_name, skin_type, score, concerns, suggestions, source, created_at)
-       VALUES (?, 'You', ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO scans (id, user_id, skin_type, score, concerns, suggestions, source, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
+      req.user!.id,
       result.skinType,
       result.score,
       JSON.stringify(result.concerns),
@@ -34,10 +36,10 @@ scansRouter.post("/analyze", async (req, res) => {
   }
 });
 
-scansRouter.get("/", (_req, res) => {
+scansRouter.get("/", requireAuth, (req, res) => {
   const rows = db
-    .prepare("SELECT * FROM scans ORDER BY created_at DESC")
-    .all() as Array<Record<string, unknown>>;
+    .prepare("SELECT * FROM scans WHERE user_id = ? ORDER BY created_at DESC")
+    .all(req.user!.id) as Array<Record<string, unknown>>;
 
   const parsed = rows.map((r) => ({
     id: r.id,

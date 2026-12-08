@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Video, X, CalendarPlus } from "lucide-react";
 import { api, type Appointment, type Doctor } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 
 function nextHalfHourSlots(days = 5) {
   const slots: string[] = [];
@@ -18,7 +19,14 @@ function nextHalfHourSlots(days = 5) {
   return slots;
 }
 
+function initials(name: string) {
+  return name.split(" ").map((n) => n[0]).join("").slice(0, 2);
+}
+
 export default function AppointmentsPage() {
+  const { user } = useAuth();
+  const isDoctor = user?.role === "doctor";
+
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -28,20 +36,15 @@ export default function AppointmentsPage() {
 
   const slots = nextHalfHourSlots();
 
-  const [form, setForm] = useState({
-    patientName: "",
-    patientEmail: "",
-    doctorId: "",
-    slotTime: "",
-    reason: "",
-  });
+  const [form, setForm] = useState({ doctorId: "", slotTime: "", reason: "" });
 
   function refresh() {
-    api.listDoctors().then(setDoctors).catch(() => {});
+    if (!isDoctor) api.listDoctors().then(setDoctors).catch(() => {});
     api.listAppointments().then(setAppointments).catch(() => {});
   }
 
-  useEffect(refresh, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(refresh, [isDoctor]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -50,7 +53,7 @@ export default function AppointmentsPage() {
     try {
       await api.createAppointment(form);
       setShowForm(false);
-      setForm({ patientName: "", patientEmail: "", doctorId: "", slotTime: "", reason: "" });
+      setForm({ doctorId: "", slotTime: "", reason: "" });
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Booking failed");
@@ -68,35 +71,26 @@ export default function AppointmentsPage() {
     <div className="mx-auto max-w-md px-4 pb-28 pt-6">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-900">Appointments</h1>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="flex items-center gap-1 rounded-full bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white"
-        >
-          <CalendarPlus size={14} /> Book
-        </button>
+        {!isDoctor && (
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="flex items-center gap-1 rounded-full bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white"
+          >
+            <CalendarPlus size={14} /> Book
+          </button>
+        )}
       </div>
-      <p className="mt-1 text-xs text-gray-500">Consult a dermatologist online via video call</p>
+      <p className="mt-1 text-xs text-gray-500">
+        {isDoctor
+          ? "Your upcoming patient consultations"
+          : "Consult a dermatologist online via video call"}
+      </p>
 
-      {showForm && (
+      {showForm && !isDoctor && (
         <form
           onSubmit={handleSubmit}
           className="mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm"
         >
-          <input
-            required
-            placeholder="Your name"
-            value={form.patientName}
-            onChange={(e) => setForm({ ...form, patientName: e.target.value })}
-            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-rose-400"
-          />
-          <input
-            required
-            type="email"
-            placeholder="Your email"
-            value={form.patientEmail}
-            onChange={(e) => setForm({ ...form, patientEmail: e.target.value })}
-            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-rose-400"
-          />
           <select
             required
             value={form.doctorId}
@@ -151,46 +145,52 @@ export default function AppointmentsPage() {
       <div className="space-y-3">
         {appointments.length === 0 && (
           <p className="rounded-2xl bg-white p-4 text-center text-xs text-gray-400 shadow-sm">
-            No appointments yet. Book one to get started.
+            {isDoctor
+              ? "No patients have booked a consultation yet."
+              : "No appointments yet. Book one to get started."}
           </p>
         )}
-        {appointments.map((a) => (
-          <div key={a.id} className="rounded-2xl bg-white p-4 shadow-sm">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold text-white"
-                  style={{ backgroundColor: a.avatar_color }}
-                >
-                  {a.doctor_name.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+        {appointments.map((a) => {
+          const otherName = isDoctor ? a.patient_name : a.doctor_name;
+          const otherSubtitle = isDoctor ? a.patient_email : a.doctor_specialty;
+          return (
+            <div key={a.id} className="rounded-2xl bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <div
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold text-white"
+                    style={{ backgroundColor: a.avatar_color }}
+                  >
+                    {initials(otherName)}
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-gray-800">{otherName}</p>
+                    <p className="text-[11px] text-gray-500">{otherSubtitle}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">{a.doctor_name}</p>
-                  <p className="text-[11px] text-gray-500">{a.doctor_specialty}</p>
-                </div>
+                <button onClick={() => cancel(a.id)} className="text-gray-300 hover:text-rose-500">
+                  <X size={16} />
+                </button>
               </div>
-              <button onClick={() => cancel(a.id)} className="text-gray-300 hover:text-rose-500">
-                <X size={16} />
+              <p className="mt-2 text-xs text-gray-500">
+                {new Date(a.slot_time).toLocaleString(undefined, {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </p>
+              {a.reason && <p className="mt-1 text-xs text-gray-400">“{a.reason}”</p>}
+              <button
+                onClick={() => navigate(`/consultation/${a.room_name}`)}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500 py-2 text-xs font-semibold text-white"
+              >
+                <Video size={14} /> Join Video Call
               </button>
             </div>
-            <p className="mt-2 text-xs text-gray-500">
-              {new Date(a.slot_time).toLocaleString(undefined, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </p>
-            {a.reason && <p className="mt-1 text-xs text-gray-400">“{a.reason}”</p>}
-            <button
-              onClick={() => navigate(`/consultation/${a.room_name}`)}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500 py-2 text-xs font-semibold text-white"
-            >
-              <Video size={14} /> Join Video Call
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

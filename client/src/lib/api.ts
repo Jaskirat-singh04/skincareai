@@ -14,6 +14,18 @@ export interface ScanResult {
   source: "gemini" | "mock";
 }
 
+export type Role = "patient" | "doctor";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  specialty: string | null;
+  bio: string | null;
+  avatarColor: string;
+}
+
 export interface Doctor {
   id: string;
   name: string;
@@ -24,6 +36,7 @@ export interface Doctor {
 
 export interface Appointment {
   id: string;
+  patient_id: string;
   patient_name: string;
   patient_email: string;
   doctor_id: string;
@@ -37,9 +50,21 @@ export interface Appointment {
   created_at: string;
 }
 
+const TOKEN_KEY = "dermacare.token";
+
+export const auth = {
+  getToken: () => localStorage.getItem(TOKEN_KEY),
+  setToken: (token: string) => localStorage.setItem(TOKEN_KEY, token),
+  clearToken: () => localStorage.removeItem(TOKEN_KEY),
+};
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = auth.getToken();
   const res = await fetch(`/api${path}`, {
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     ...options,
   });
   if (!res.ok) {
@@ -51,6 +76,25 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  register: (data: {
+    name: string;
+    email: string;
+    password: string;
+    role: Role;
+    specialty?: string;
+    bio?: string;
+  }) =>
+    request<{ token: string; user: User }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  login: (data: { email: string; password: string }) =>
+    request<{ token: string; user: User }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  me: () => request<{ user: User }>("/auth/me"),
+
   analyzeScan: (imageDataUrl: string) =>
     request<ScanResult>("/scans/analyze", {
       method: "POST",
@@ -59,13 +103,7 @@ export const api = {
   listScans: () => request<ScanResult[]>("/scans"),
   listDoctors: () => request<Doctor[]>("/doctors"),
   listAppointments: () => request<Appointment[]>("/appointments"),
-  createAppointment: (data: {
-    patientName: string;
-    patientEmail: string;
-    doctorId: string;
-    slotTime: string;
-    reason?: string;
-  }) =>
+  createAppointment: (data: { doctorId: string; slotTime: string; reason?: string }) =>
     request<Appointment>("/appointments", {
       method: "POST",
       body: JSON.stringify(data),
